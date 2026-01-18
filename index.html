@@ -1,0 +1,1885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electrical Estimation SPA - Professional Grade</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .cell-input { 
+            background: transparent; 
+            outline: none; 
+            width: 100%; 
+            height: 100%;
+            cursor: text;
+        }
+        .cell-input:focus {
+            background: #1e3a5f;
+            border-radius: 4px;
+        }
+        
+        .tree-node { transition: all 0.15s ease; }
+        .tree-node:hover { background: rgba(59, 130, 246, 0.1); }
+        .tree-node.selected { background: rgba(59, 130, 246, 0.2); border-left: 3px solid #3b82f6; }
+        
+        .badge-library { background: #10b981; color: white; }
+        .badge-manual { background: #6366f1; color: white; }
+        
+        @media print {
+            .no-print { display: none !important; }
+        }
+
+        .sticky-header { position: sticky; top: 0; z-index: 10; }
+        
+        .editable-cell {
+            min-width: 60px;
+        }
+
+        /* Global dropdown styles */
+        #globalDropdown {
+            position: fixed;
+            z-index: 9999;
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-radius: 8px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+            width: 450px;
+            max-height: 350px;
+            overflow: hidden;
+            display: none;
+        }
+
+        #globalDropdown.show {
+            display: block;
+        }
+
+        .dropdown-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #334155;
+            transition: background 0.15s;
+        }
+
+        .dropdown-item:hover {
+            background: #334155;
+        }
+
+        .dropdown-item:last-child {
+            border-bottom: none;
+        }
+
+        .qty-input {
+            background: #334155;
+            border: 1px solid #475569;
+            border-radius: 4px;
+            padding: 4px 8px;
+            width: 100%;
+            text-align: right;
+            color: white;
+        }
+
+        .qty-input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            background: #1e3a5f;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen">
+    <div id="app"></div>
+    
+    <!-- Global Dropdown Container -->
+    <div id="globalDropdown">
+        <div id="dropdownContent"></div>
+    </div>
+
+    <script>
+    // ============================================================
+    // SECTION 1: CONSTANTS & CONFIGURATION
+    // ============================================================
+    const APP_VERSION = '1.2.0';
+    const SCHEMA_VERSION = 1;
+    const ENGINE_VERSION = '1.0.0';
+    const STORAGE_KEY = 'electrical_estimation_spa';
+    
+    const CURRENCIES = {
+        BDT: { code: 'BDT', symbol: '৳', decimals: 2, minor: 100, name: 'Bangladeshi Taka' },
+        USD: { code: 'USD', symbol: '$', decimals: 2, minor: 100, name: 'US Dollar' },
+        EUR: { code: 'EUR', symbol: '€', decimals: 2, minor: 100, name: 'Euro' },
+        GBP: { code: 'GBP', symbol: '£', decimals: 2, minor: 100, name: 'British Pound' },
+        INR: { code: 'INR', symbol: '₹', decimals: 2, minor: 100, name: 'Indian Rupee' },
+        AED: { code: 'AED', symbol: 'د.إ', decimals: 2, minor: 100, name: 'UAE Dirham' },
+        SAR: { code: 'SAR', symbol: '﷼', decimals: 2, minor: 100, name: 'Saudi Riyal' },
+        PKR: { code: 'PKR', symbol: '₨', decimals: 2, minor: 100, name: 'Pakistani Rupee' },
+        CNY: { code: 'CNY', symbol: '¥', decimals: 2, minor: 100, name: 'Chinese Yuan' },
+        JPY: { code: 'JPY', symbol: '¥', decimals: 0, minor: 1, name: 'Japanese Yen' }
+    };
+
+    const CATEGORIES = {
+        material: { id: 'material', name: 'Material', color: '#3b82f6' },
+        labor: { id: 'labor', name: 'Labor', color: '#10b981' },
+        equipment: { id: 'equipment', name: 'Equipment', color: '#f59e0b' },
+        subcontract: { id: 'subcontract', name: 'Subcontract', color: '#8b5cf6' },
+        allowance: { id: 'allowance', name: 'Allowance', color: '#6366f1' },
+        provisional: { id: 'provisional', name: 'Provisional', color: '#ec4899' }
+    };
+
+    const UNITS = {
+        m: { id: 'm', symbol: 'm', name: 'Meter', category: 'length' },
+        mm: { id: 'mm', symbol: 'mm', name: 'Millimeter', category: 'length' },
+        km: { id: 'km', symbol: 'km', name: 'Kilometer', category: 'length' },
+        ft: { id: 'ft', symbol: 'ft', name: 'Feet', category: 'length' },
+        m2: { id: 'm2', symbol: 'm²', name: 'Square Meter', category: 'area' },
+        sqft: { id: 'sqft', symbol: 'sq.ft', name: 'Square Feet', category: 'area' },
+        kW: { id: 'kW', symbol: 'kW', name: 'Kilowatt', category: 'power' },
+        kVA: { id: 'kVA', symbol: 'kVA', name: 'Kilovolt-Ampere', category: 'power' },
+        MW: { id: 'MW', symbol: 'MW', name: 'Megawatt', category: 'power' },
+        HP: { id: 'HP', symbol: 'HP', name: 'Horsepower', category: 'power' },
+        A: { id: 'A', symbol: 'A', name: 'Ampere', category: 'current' },
+        kg: { id: 'kg', symbol: 'kg', name: 'Kilogram', category: 'mass' },
+        ton: { id: 'ton', symbol: 'ton', name: 'Metric Ton', category: 'mass' },
+        pcs: { id: 'pcs', symbol: 'pcs', name: 'Pieces', category: 'count' },
+        set: { id: 'set', symbol: 'set', name: 'Set', category: 'count' },
+        lot: { id: 'lot', symbol: 'lot', name: 'Lot', category: 'count' },
+        nos: { id: 'nos', symbol: 'nos', name: 'Numbers', category: 'count' },
+        hr: { id: 'hr', symbol: 'hr', name: 'Hour', category: 'time' },
+        day: { id: 'day', symbol: 'day', name: 'Day', category: 'time' },
+        week: { id: 'week', symbol: 'week', name: 'Week', category: 'time' },
+        month: { id: 'month', symbol: 'month', name: 'Month', category: 'time' },
+        LS: { id: 'LS', symbol: 'LS', name: 'Lump Sum', category: 'lumpSum' }
+    };
+
+    // ============================================================
+    // SECTION 2: MONEY UTILITIES
+    // ============================================================
+    const Money = {
+        fromMajor: (amount, currency = 'BDT') => ({
+            minor: Math.round((parseFloat(amount) || 0) * (CURRENCIES[currency]?.minor || 100)),
+            currency
+        }),
+        fromMinor: (minor, currency = 'BDT') => ({ minor: Math.round(minor), currency }),
+        toMajor: (money) => {
+            if (!money || typeof money.minor !== 'number') return 0;
+            return money.minor / (CURRENCIES[money.currency]?.minor || 100);
+        },
+        format: (money, showSymbol = true) => {
+            if (!money) return '-';
+            const curr = CURRENCIES[money.currency] || CURRENCIES.BDT;
+            const major = money.minor / curr.minor;
+            const formatted = major.toLocaleString('en-US', {
+                minimumFractionDigits: curr.decimals,
+                maximumFractionDigits: curr.decimals
+            });
+            return showSymbol ? `${curr.symbol}${formatted}` : formatted;
+        },
+        add: (a, b) => {
+            if (!a || !b) return a || b || { minor: 0, currency: 'BDT' };
+            return { minor: a.minor + b.minor, currency: a.currency };
+        },
+        applyPercent: (money, percent) => ({
+            minor: Math.round(money.minor * percent / 100),
+            currency: money.currency
+        }),
+        zero: (currency = 'BDT') => ({ minor: 0, currency })
+    };
+
+    // ============================================================
+    // SECTION 3: UTILITY FUNCTIONS
+    // ============================================================
+    const generateId = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+
+    const deepClone = (obj) => JSON.parse(JSON.stringify(obj));
+
+    const debounce = (fn, delay) => {
+        let timeoutId;
+        return (...args) => {
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(() => fn(...args), delay);
+        };
+    };
+
+    const formatDate = (date) => new Date(date).toLocaleDateString('en-US', {
+        year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+
+    const parseExpression = (expr) => {
+        if (typeof expr === 'number') return expr;
+        if (!expr || typeof expr !== 'string') return 0;
+        const cleaned = expr.replace(/\s/g, '');
+        if (!/^[\d.+\-*/()]+$/.test(cleaned)) return parseFloat(expr) || 0;
+        try {
+            const result = new Function('return ' + cleaned)();
+            return isFinite(result) ? result : 0;
+        } catch {
+            return parseFloat(expr) || 0;
+        }
+    };
+
+    const escapeHtml = (str) => {
+        if (!str) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    };
+
+    // ============================================================
+    // SECTION 4: MASTER LIBRARY
+    // ============================================================
+    const MASTER_LIBRARY = [
+        { id: 'LIB001', name: 'Power Cable 4C x 95mm² Cu XLPE/SWA/PVC', category: 'material', unit: 'm', defaultRate: 4500, tags: ['cable', 'power', 'LV'], wastePercent: 5 },
+        { id: 'LIB002', name: 'Power Cable 4C x 50mm² Cu XLPE/SWA/PVC', category: 'material', unit: 'm', defaultRate: 2800, tags: ['cable', 'power', 'LV'], wastePercent: 5 },
+        { id: 'LIB003', name: 'Power Cable 4C x 25mm² Cu XLPE/SWA/PVC', category: 'material', unit: 'm', defaultRate: 1650, tags: ['cable', 'power', 'LV'], wastePercent: 5 },
+        { id: 'LIB004', name: 'Control Cable 12C x 2.5mm² Cu/PVC/SWA/PVC', category: 'material', unit: 'm', defaultRate: 850, tags: ['cable', 'control'], wastePercent: 5 },
+        { id: 'LIB005', name: 'Instrumentation Cable 4P x 1.5mm² OS/IS', category: 'material', unit: 'm', defaultRate: 650, tags: ['cable', 'instrument'], wastePercent: 5 },
+        { id: 'LIB010', name: 'Cable Tray HDG 600mm x 100mm', category: 'material', unit: 'm', defaultRate: 2200, tags: ['tray', 'support'], wastePercent: 3 },
+        { id: 'LIB011', name: 'Cable Tray HDG 450mm x 100mm', category: 'material', unit: 'm', defaultRate: 1800, tags: ['tray', 'support'], wastePercent: 3 },
+        { id: 'LIB020', name: 'Main Distribution Board 800A', category: 'material', unit: 'pcs', defaultRate: 450000, tags: ['panel', 'MDB', 'LV'] },
+        { id: 'LIB021', name: 'Sub Distribution Board 250A', category: 'material', unit: 'pcs', defaultRate: 125000, tags: ['panel', 'SDB', 'LV'] },
+        { id: 'LIB030', name: 'Earthing Electrode Cu Clad 3m x 17.2mm', category: 'material', unit: 'pcs', defaultRate: 8500, tags: ['earthing', 'electrode'] },
+        { id: 'LIB040', name: 'LED Panel Light 2x2 40W', category: 'material', unit: 'pcs', defaultRate: 3500, tags: ['lighting', 'LED'] },
+        { id: 'LIB100', name: 'Cable Pulling in Tray - LV', category: 'labor', unit: 'm', defaultRate: 85, tags: ['labor', 'cable'] },
+        { id: 'LIB101', name: 'Cable Termination LV 4C up to 95mm²', category: 'labor', unit: 'pcs', defaultRate: 2500, tags: ['labor', 'termination'] },
+        { id: 'LIB102', name: 'Cable Tray Installation', category: 'labor', unit: 'm', defaultRate: 350, tags: ['labor', 'tray'] },
+        { id: 'LIB200', name: 'Crane Rental 25T', category: 'equipment', unit: 'day', defaultRate: 45000, tags: ['equipment', 'crane'] }
+    ];
+
+    // ============================================================
+    // SECTION 5: CALCULATION ENGINE
+    // ============================================================
+    const CalculationEngine = {
+        version: ENGINE_VERSION,
+        
+        calculateItem: (item, context) => {
+            const qty = parseExpression(item.qty);
+            const rate = item.rate?.minor || 0;
+            const currency = item.rate?.currency || context.currency || 'BDT';
+            const wastePercent = item.wastePercent || 0;
+            const adjustedQty = qty * (1 + wastePercent / 100);
+            const baseTotal = Math.round(rate * adjustedQty);
+            
+            return {
+                total: { minor: baseTotal, currency },
+                adjustedQty,
+                trace: {
+                    qty, wastePercent, adjustedQty, rate, baseTotal,
+                    formula: `${qty} × (1 + ${wastePercent}%) × ${rate/100} = ${baseTotal/100}`
+                }
+            };
+        },
+        
+        calculateSection: (section, items, context) => {
+            let directTotal = Money.zero(context.currency);
+            const categoryTotals = {};
+            const itemResults = [];
+            
+            for (const item of items) {
+                if (item.flags?.excluded) continue;
+                const result = CalculationEngine.calculateItem(item, context);
+                itemResults.push({ itemId: item.id, ...result });
+                directTotal = Money.add(directTotal, result.total);
+                
+                const cat = item.category || 'material';
+                if (!categoryTotals[cat]) categoryTotals[cat] = Money.zero(context.currency);
+                categoryTotals[cat] = Money.add(categoryTotals[cat], result.total);
+            }
+            
+            let sectionMarkup = Money.zero(context.currency);
+            if (section.markupPercent) {
+                sectionMarkup = Money.applyPercent(directTotal, section.markupPercent);
+            }
+            
+            return {
+                directTotal, categoryTotals, sectionMarkup,
+                sectionTotal: Money.add(directTotal, sectionMarkup),
+                itemResults
+            };
+        },
+        
+        calculateProject: (project, sections, items, context) => {
+            const currency = project.currency || 'BDT';
+            const ctx = { ...context, currency };
+            
+            let directCostTotal = Money.zero(currency);
+            const sectionResults = {};
+            const categoryTotals = {};
+            
+            for (const section of sections) {
+                const sectionItems = items.filter(i => i.sectionId === section.id);
+                const result = CalculationEngine.calculateSection(section, sectionItems, ctx);
+                sectionResults[section.id] = result;
+                directCostTotal = Money.add(directCostTotal, result.sectionTotal);
+                
+                for (const [cat, total] of Object.entries(result.categoryTotals)) {
+                    if (!categoryTotals[cat]) categoryTotals[cat] = Money.zero(currency);
+                    categoryTotals[cat] = Money.add(categoryTotals[cat], total);
+                }
+            }
+            
+            const assumptions = project.assumptions || {};
+            const overheadPercent = assumptions.overheadPercent || 0;
+            const overheadAmount = Money.applyPercent(directCostTotal, overheadPercent);
+            const subtotalWithOverhead = Money.add(directCostTotal, overheadAmount);
+            
+            const contingencyPercent = assumptions.contingencyPercent || 0;
+            const contingencyAmount = Money.applyPercent(subtotalWithOverhead, contingencyPercent);
+            const subtotalWithContingency = Money.add(subtotalWithOverhead, contingencyAmount);
+            
+            const taxPercent = assumptions.taxPercent || 0;
+            const taxAmount = Money.applyPercent(subtotalWithContingency, taxPercent);
+            const grandTotal = Money.add(subtotalWithContingency, taxAmount);
+            
+            return {
+                directCostTotal, categoryTotals, overheadPercent, overheadAmount,
+                subtotalWithOverhead, contingencyPercent, contingencyAmount,
+                subtotalWithContingency, taxPercent, taxAmount, grandTotal,
+                sectionResults, engineVersion: ENGINE_VERSION,
+                trace: {
+                    directCosts: Money.format(directCostTotal),
+                    overhead: `${overheadPercent}% = ${Money.format(overheadAmount)}`,
+                    contingency: `${contingencyPercent}% = ${Money.format(contingencyAmount)}`,
+                    tax: `${taxPercent}% = ${Money.format(taxAmount)}`,
+                    grandTotal: Money.format(grandTotal)
+                }
+            };
+        }
+    };
+
+    // ============================================================
+    // SECTION 6: STATE MANAGEMENT
+    // ============================================================
+    const createStore = (initialState) => {
+        let state = deepClone(initialState);
+        const listeners = new Set();
+        
+        return {
+            getState: () => state,
+            setState: (updater) => {
+                const newState = typeof updater === 'function' ? updater(state) : updater;
+                state = { ...state, ...newState };
+                listeners.forEach(fn => fn(state));
+                debouncedSave();
+            },
+            subscribe: (fn) => {
+                listeners.add(fn);
+                return () => listeners.delete(fn);
+            }
+        };
+    };
+
+    const initialState = {
+        currentView: 'projectList',
+        currentProjectId: null,
+        selectedSectionId: null,
+        selectedItemIds: [],
+        projects: {},
+        sections: {},
+        items: {},
+        library: [...MASTER_LIBRARY],
+        undoStack: [],
+        redoStack: [],
+        notifications: [],
+        isDirty: false,
+        lastSaved: null,
+        calculationResults: null
+    };
+
+    const loadFromStorage = () => {
+        try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                return { ...initialState, ...parsed, currentView: 'projectList' };
+            }
+        } catch (e) {
+            console.error('Failed to load:', e);
+        }
+        return initialState;
+    };
+
+    const saveToStorage = () => {
+        try {
+            const state = store.getState();
+            const toSave = {
+                projects: state.projects,
+                sections: state.sections,
+                items: state.items,
+                library: state.library,
+                lastSaved: new Date().toISOString()
+            };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+            store.setState({ isDirty: false, lastSaved: toSave.lastSaved });
+        } catch (e) {
+            console.error('Failed to save:', e);
+        }
+    };
+
+    const debouncedSave = debounce(saveToStorage, 500);
+    const store = createStore(loadFromStorage());
+
+    // ============================================================
+    // SECTION 7: ACTIONS
+    // ============================================================
+    const Actions = {
+        createProject: (data) => {
+            const id = generateId();
+            const project = {
+                id,
+                name: data.name || 'New Project',
+                client: data.client || '',
+                location: data.location || '',
+                estimator: data.estimator || '',
+                currency: data.currency || 'BDT',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                revision: 'R0',
+                schemaVersion: SCHEMA_VERSION,
+                assumptions: {
+                    powerFactor: 0.85,
+                    wastePercent: 5,
+                    overheadPercent: 10,
+                    contingencyPercent: 5,
+                    taxPercent: 0
+                }
+            };
+            store.setState(s => ({
+                projects: { ...s.projects, [id]: project },
+                isDirty: true
+            }));
+            return id;
+        },
+        
+        openProject: (projectId) => {
+            store.setState({
+                currentView: 'projectEditor',
+                currentProjectId: projectId,
+                selectedSectionId: null,
+                selectedItemIds: []
+            });
+            Actions.recalculate();
+        },
+        
+        updateProject: (projectId, updates) => {
+            store.setState(s => ({
+                projects: {
+                    ...s.projects,
+                    [projectId]: { ...s.projects[projectId], ...updates, updatedAt: new Date().toISOString() }
+                },
+                isDirty: true
+            }));
+            Actions.recalculate();
+        },
+        
+        deleteProject: (projectId) => {
+            store.setState(s => {
+                const { [projectId]: removed, ...projects } = s.projects;
+                const sections = Object.fromEntries(
+                    Object.entries(s.sections).filter(([_, sec]) => sec.projectId !== projectId)
+                );
+                const sectionIds = new Set(Object.keys(sections));
+                const items = Object.fromEntries(
+                    Object.entries(s.items).filter(([_, item]) => sectionIds.has(item.sectionId))
+                );
+                return { projects, sections, items, isDirty: true };
+            });
+        },
+        
+        createSection: (projectId, parentId = null, data = {}) => {
+            const state = store.getState();
+            const siblings = Object.values(state.sections)
+                .filter(s => s.projectId === projectId && s.parentId === parentId);
+            
+            const id = generateId();
+            const section = {
+                id, projectId, parentId,
+                title: data.title || 'New Section',
+                description: data.description || '',
+                orderIndex: siblings.length,
+                markupPercent: 0,
+                createdAt: new Date().toISOString()
+            };
+            
+            store.setState(s => ({
+                sections: { ...s.sections, [id]: section },
+                selectedSectionId: id,
+                isDirty: true
+            }));
+            Actions.recalculate();
+            return id;
+        },
+        
+        updateSection: (sectionId, updates) => {
+            store.setState(s => ({
+                sections: { ...s.sections, [sectionId]: { ...s.sections[sectionId], ...updates } },
+                isDirty: true
+            }));
+            Actions.recalculate();
+        },
+        
+        deleteSection: (sectionId) => {
+            store.setState(s => {
+                const sectionsToDelete = new Set([sectionId]);
+                const findChildren = (parentId) => {
+                    Object.values(s.sections)
+                        .filter(sec => sec.parentId === parentId)
+                        .forEach(sec => {
+                            sectionsToDelete.add(sec.id);
+                            findChildren(sec.id);
+                        });
+                };
+                findChildren(sectionId);
+                
+                const sections = Object.fromEntries(
+                    Object.entries(s.sections).filter(([id]) => !sectionsToDelete.has(id))
+                );
+                const items = Object.fromEntries(
+                    Object.entries(s.items).filter(([_, item]) => !sectionsToDelete.has(item.sectionId))
+                );
+                
+                return {
+                    sections, items,
+                    selectedSectionId: s.selectedSectionId === sectionId ? null : s.selectedSectionId,
+                    isDirty: true
+                };
+            });
+            Actions.recalculate();
+        },
+        
+        createItem: (sectionId, data = {}) => {
+            const state = store.getState();
+            const sectionItems = Object.values(state.items).filter(i => i.sectionId === sectionId);
+            const section = state.sections[sectionId];
+            const project = section ? state.projects[section.projectId] : null;
+            const currency = project?.currency || 'BDT';
+            
+            const id = generateId();
+            const item = {
+                id, sectionId,
+                description: data.description || '',
+                spec: data.spec || '',
+                category: data.category || 'material',
+                qty: data.qty ?? 1,
+                unit: data.unit || 'pcs',
+                rate: Money.fromMajor(data.rate || 0, currency),
+                sourceType: data.libraryId ? 'library' : 'manual',
+                libraryId: data.libraryId || null,
+                wastePercent: data.wastePercent || 0,
+                flags: { optional: false, alternate: false, excluded: false },
+                orderIndex: sectionItems.length,
+                createdAt: new Date().toISOString()
+            };
+            
+            store.setState(s => ({
+                items: { ...s.items, [id]: item },
+                isDirty: true
+            }));
+            Actions.recalculate();
+            return id;
+        },
+        
+        updateItem: (itemId, updates) => {
+            store.setState(s => {
+                const item = s.items[itemId];
+                if (!item) return s;
+                
+                if (updates.rate !== undefined && typeof updates.rate === 'number') {
+                    const section = s.sections[item.sectionId];
+                    const project = section ? s.projects[section.projectId] : null;
+                    updates.rate = Money.fromMajor(updates.rate, project?.currency || 'BDT');
+                }
+                
+                return {
+                    items: { ...s.items, [itemId]: { ...item, ...updates } },
+                    isDirty: true
+                };
+            });
+            Actions.recalculate();
+        },
+        
+        deleteItem: (itemId) => {
+            store.setState(s => {
+                const { [itemId]: removed, ...items } = s.items;
+                return { items, isDirty: true };
+            });
+            Actions.recalculate();
+        },
+        
+        duplicateItem: (itemId) => {
+            const state = store.getState();
+            const item = state.items[itemId];
+            if (!item) return;
+            
+            const newId = generateId();
+            const sectionItems = Object.values(state.items).filter(i => i.sectionId === item.sectionId);
+            
+            store.setState(s => ({
+                items: {
+                    ...s.items,
+                    [newId]: { ...deepClone(item), id: newId, orderIndex: sectionItems.length }
+                },
+                isDirty: true
+            }));
+            Actions.recalculate();
+            return newId;
+        },
+        
+        applyLibraryItem: (itemId, libraryItemId) => {
+            const state = store.getState();
+            const libItem = state.library.find(l => l.id === libraryItemId);
+            const item = state.items[itemId];
+            if (!libItem || !item) return;
+            
+            const section = state.sections[item.sectionId];
+            const project = section ? state.projects[section.projectId] : null;
+            const currency = project?.currency || 'BDT';
+            
+            Actions.updateItem(itemId, {
+                description: libItem.name,
+                category: libItem.category,
+                unit: libItem.unit,
+                rate: Money.fromMajor(libItem.defaultRate, currency),
+                wastePercent: libItem.wastePercent || 0,
+                sourceType: 'library',
+                libraryId: libraryItemId
+            });
+        },
+        
+        addLibraryItem: (data) => {
+            const id = 'LIB' + Date.now();
+            const newItem = {
+                id,
+                name: data.name || 'New Item',
+                category: data.category || 'material',
+                unit: data.unit || 'pcs',
+                defaultRate: parseFloat(data.defaultRate) || 0,
+                tags: data.tags || [],
+                wastePercent: parseFloat(data.wastePercent) || 0
+            };
+            store.setState(s => ({
+                library: [...s.library, newItem],
+                isDirty: true
+            }));
+            addNotification('Library item added', 'success');
+            return id;
+        },
+        
+        updateLibraryItem: (itemId, updates) => {
+            store.setState(s => ({
+                library: s.library.map(item => 
+                    item.id === itemId ? { ...item, ...updates } : item
+                ),
+                isDirty: true
+            }));
+            addNotification('Library item updated', 'success');
+        },
+        
+        deleteLibraryItem: (itemId) => {
+            store.setState(s => ({
+                library: s.library.filter(item => item.id !== itemId),
+                isDirty: true
+            }));
+            addNotification('Library item deleted', 'success');
+        },
+        
+        recalculate: () => {
+            const state = store.getState();
+            if (!state.currentProjectId) return;
+            
+            const project = state.projects[state.currentProjectId];
+            if (!project) return;
+            
+            const projectSections = Object.values(state.sections)
+                .filter(s => s.projectId === state.currentProjectId);
+            const projectItems = Object.values(state.items)
+                .filter(i => projectSections.some(s => s.id === i.sectionId));
+            
+            const results = CalculationEngine.calculateProject(
+                project, projectSections, projectItems, { currency: project.currency }
+            );
+            
+            store.setState({ calculationResults: results });
+        },
+        
+        goToProjectList: () => {
+            store.setState({
+                currentView: 'projectList',
+                currentProjectId: null,
+                selectedSectionId: null
+            });
+        },
+        
+        selectSection: (sectionId) => {
+            store.setState({ selectedSectionId: sectionId });
+        },
+        
+        pushUndo: (label) => {
+            const state = store.getState();
+            store.setState(s => ({
+                undoStack: [...s.undoStack.slice(-49), {
+                    label,
+                    sections: deepClone(state.sections),
+                    items: deepClone(state.items),
+                    timestamp: Date.now()
+                }],
+                redoStack: []
+            }));
+        },
+        
+        undo: () => {
+            const state = store.getState();
+            if (state.undoStack.length === 0) return;
+            
+            const snapshot = state.undoStack[state.undoStack.length - 1];
+            store.setState({
+                sections: snapshot.sections,
+                items: snapshot.items,
+                undoStack: state.undoStack.slice(0, -1),
+                redoStack: [...state.redoStack, {
+                    sections: deepClone(state.sections),
+                    items: deepClone(state.items)
+                }],
+                isDirty: true
+            });
+            Actions.recalculate();
+            addNotification(`Undid: ${snapshot.label}`, 'info');
+        },
+        
+        redo: () => {
+            const state = store.getState();
+            if (state.redoStack.length === 0) return;
+            
+            const snapshot = state.redoStack[state.redoStack.length - 1];
+            store.setState({
+                sections: snapshot.sections,
+                items: snapshot.items,
+                redoStack: state.redoStack.slice(0, -1),
+                undoStack: [...state.undoStack, {
+                    sections: deepClone(state.sections),
+                    items: deepClone(state.items)
+                }],
+                isDirty: true
+            });
+            Actions.recalculate();
+            addNotification('Redone', 'info');
+        }
+    };
+
+    const addNotification = (message, type = 'info') => {
+        const id = generateId();
+        store.setState(s => ({
+            notifications: [...s.notifications, { id, message, type }]
+        }));
+        setTimeout(() => {
+            store.setState(s => ({
+                notifications: s.notifications.filter(n => n.id !== id)
+            }));
+        }, 3000);
+    };
+
+    // ============================================================
+    // SECTION 8: EXCEL EXPORT
+    // ============================================================
+    const ExcelExport = {
+        generate: async (projectId) => {
+            const state = store.getState();
+            const project = state.projects[projectId];
+            if (!project) return;
+            
+            const sections = Object.values(state.sections)
+                .filter(s => s.projectId === projectId)
+                .sort((a, b) => a.orderIndex - b.orderIndex);
+            const items = Object.values(state.items)
+                .filter(i => sections.some(s => s.id === i.sectionId));
+            
+            const results = CalculationEngine.calculateProject(project, sections, items, { currency: project.currency });
+            
+            const wb = XLSX.utils.book_new();
+            
+            // Summary Sheet
+            const summaryData = [
+                ['ELECTRICAL ESTIMATION SUMMARY'],
+                [],
+                ['Project:', project.name],
+                ['Client:', project.client],
+                ['Currency:', project.currency],
+                ['Date:', formatDate(project.updatedAt)],
+                [],
+                ['COST SUMMARY'],
+                ['Direct Costs', Money.toMajor(results.directCostTotal)],
+                [`Overhead (${results.overheadPercent}%)`, Money.toMajor(results.overheadAmount)],
+                [`Contingency (${results.contingencyPercent}%)`, Money.toMajor(results.contingencyAmount)],
+                [`Tax (${results.taxPercent}%)`, Money.toMajor(results.taxAmount)],
+                ['GRAND TOTAL', Money.toMajor(results.grandTotal)]
+            ];
+            
+            const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+            XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
+            
+            // BOQ Sheet
+            const boqData = [['Line', 'Description', 'Category', 'Qty', 'Unit', 'Rate', 'Amount']];
+            let lineNo = 0;
+            
+            sections.forEach(section => {
+                boqData.push([]);
+                boqData.push([section.title.toUpperCase()]);
+                
+                items.filter(i => i.sectionId === section.id)
+                    .sort((a, b) => a.orderIndex - b.orderIndex)
+                    .forEach(item => {
+                        if (item.flags?.excluded) return;
+                        lineNo++;
+                        const itemResult = results.sectionResults[section.id]?.itemResults?.find(r => r.itemId === item.id);
+                        boqData.push([
+                            lineNo,
+                            item.description,
+                            CATEGORIES[item.category]?.name || item.category,
+                            parseExpression(item.qty),
+                            UNITS[item.unit]?.symbol || item.unit,
+                            Money.toMajor(item.rate),
+                            itemResult ? Money.toMajor(itemResult.total) : 0
+                        ]);
+                    });
+            });
+            
+            const boqSheet = XLSX.utils.aoa_to_sheet(boqData);
+            XLSX.utils.book_append_sheet(wb, boqSheet, 'BOQ');
+            
+            const fileName = `${project.name.replace(/[^a-z0-9]/gi, '_')}_${project.revision}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+            addNotification(`Exported: ${fileName}`, 'success');
+        }
+    };
+
+    // ============================================================
+    // SECTION 9: GLOBAL DROPDOWN SYSTEM
+    // ============================================================
+    let currentDropdownItemId = null;
+    const globalDropdown = document.getElementById('globalDropdown');
+    const dropdownContent = document.getElementById('dropdownContent');
+
+    function showLibraryDropdown(itemId, inputElement) {
+        currentDropdownItemId = itemId;
+        const rect = inputElement.getBoundingClientRect();
+        
+        globalDropdown.style.top = (rect.bottom + 4) + 'px';
+        globalDropdown.style.left = rect.left + 'px';
+        globalDropdown.classList.add('show');
+        
+        updateDropdownContent(inputElement.value);
+    }
+
+    function updateDropdownContent(query) {
+        const state = store.getState();
+        const q = (query || '').toLowerCase().trim();
+        
+        const filtered = q 
+            ? state.library.filter(item => 
+                item.name.toLowerCase().includes(q) ||
+                item.tags?.some(t => t.toLowerCase().includes(q))
+            ).slice(0, 15)
+            : state.library.slice(0, 15);
+        
+        dropdownContent.innerHTML = `
+            <div style="padding: 8px 12px; border-bottom: 1px solid #475569; background: #0f172a;">
+                <div style="font-size: 12px; color: #94a3b8;">
+                    Click to select from library (${state.library.length} items)
+                </div>
+            </div>
+            <div style="max-height: 280px; overflow-y: auto;">
+                ${filtered.length === 0 ? 
+                    '<div style="padding: 20px; text-align: center; color: #64748b;">No matching items</div>' : 
+                    filtered.map(item => `
+                        <div class="dropdown-item" data-library-id="${item.id}">
+                            <div style="font-weight: 500; color: #f1f5f9;">${escapeHtml(item.name)}</div>
+                            <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;">
+                                ${CATEGORIES[item.category]?.name || item.category} • 
+                                ${UNITS[item.unit]?.symbol || item.unit} • 
+                                Rate: ${item.defaultRate.toLocaleString()}
+                            </div>
+                        </div>
+                    `).join('')
+                }
+            </div>
+        `;
+        
+        // Add click handlers to dropdown items
+        dropdownContent.querySelectorAll('.dropdown-item').forEach(el => {
+            el.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                const libId = this.getAttribute('data-library-id');
+                if (libId && currentDropdownItemId) {
+                    Actions.pushUndo('Apply library item');
+                    Actions.applyLibraryItem(currentDropdownItemId, libId);
+                    hideDropdown();
+                }
+            });
+        });
+    }
+
+    function hideDropdown() {
+        globalDropdown.classList.remove('show');
+        currentDropdownItemId = null;
+    }
+
+    // Close dropdown when clicking outside
+    document.addEventListener('click', function(e) {
+        if (!globalDropdown.contains(e.target) && !e.target.classList.contains('desc-input')) {
+            hideDropdown();
+        }
+    });
+
+    // ============================================================
+    // SECTION 10: UI RENDERING
+    // ============================================================
+    
+    const renderNotifications = (notifications) => `
+        <div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+            ${notifications.map(n => `
+                <div class="px-4 py-3 rounded-lg shadow-lg ${
+                    n.type === 'error' ? 'bg-red-600' :
+                    n.type === 'success' ? 'bg-green-600' : 'bg-blue-600'
+                } text-white">${escapeHtml(n.message)}</div>
+            `).join('')}
+        </div>
+    `;
+
+    const renderHeader = (state) => {
+        const project = state.currentProjectId ? state.projects[state.currentProjectId] : null;
+        return `
+            <header class="bg-slate-800 border-b border-slate-700 px-4 py-3 flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <button onclick="Actions.goToProjectList()" class="flex items-center gap-2 hover:text-blue-400">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                        <span class="font-bold text-lg">ElectraEstimate</span>
+                    </button>
+                    ${project ? `
+                        <span class="text-slate-400">/</span>
+                        <span>${escapeHtml(project.name)}</span>
+                        <span class="px-2 py-0.5 bg-slate-700 rounded text-xs">${project.revision}</span>
+                        <span class="px-2 py-0.5 bg-blue-600 rounded text-xs">${project.currency}</span>
+                    ` : ''}
+                </div>
+                <div class="flex items-center gap-3">
+                    ${project ? `
+                        <button onclick="showLibraryManager()" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 rounded text-sm">
+                            📚 Library
+                        </button>
+                        <button onclick="Actions.undo()" class="p-2 hover:bg-slate-700 rounded" title="Undo (Ctrl+Z)">↶</button>
+                        <button onclick="Actions.redo()" class="p-2 hover:bg-slate-700 rounded" title="Redo (Ctrl+Y)">↷</button>
+                        <button onclick="ExcelExport.generate('${project.id}')" class="px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg">
+                            📥 Export Excel
+                        </button>
+                    ` : ''}
+                </div>
+            </header>
+        `;
+    };
+
+    const renderProjectList = (state) => {
+        const projects = Object.values(state.projects).sort((a, b) => 
+            new Date(b.updatedAt) - new Date(a.updatedAt)
+        );
+        
+        return `
+            <div class="p-6 max-w-4xl mx-auto">
+                <div class="flex justify-between items-center mb-6">
+                    <h1 class="text-2xl font-bold">Projects</h1>
+                    <button onclick="showCreateProjectModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg">
+                        + New Project
+                    </button>
+                </div>
+                ${projects.length === 0 ? `
+                    <div class="text-center py-16 text-slate-400">
+                        <p class="text-lg">No projects yet</p>
+                        <p class="text-sm mt-2">Create your first project to get started</p>
+                    </div>
+                ` : `
+                    <div class="grid gap-4">
+                        ${projects.map(p => `
+                            <div class="bg-slate-800 rounded-lg p-4 hover:bg-slate-750 cursor-pointer border border-slate-700" 
+                                 onclick="Actions.openProject('${p.id}')">
+                                <div class="flex justify-between">
+                                    <div>
+                                        <h3 class="font-semibold text-lg">${escapeHtml(p.name)}</h3>
+                                        <p class="text-slate-400 text-sm">${escapeHtml(p.client) || 'No client'}</p>
+                                        <div class="flex gap-2 mt-2">
+                                            <span class="px-2 py-0.5 bg-slate-700 rounded text-xs">${p.currency}</span>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-slate-400 text-sm">${formatDate(p.updatedAt)}</p>
+                                        <button onclick="event.stopPropagation(); confirmDeleteProject('${p.id}')" 
+                                                class="mt-2 p-1.5 hover:bg-red-600 rounded text-sm">🗑️</button>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+            </div>
+        `;
+    };
+
+    const renderWBSTree = (state) => {
+        const sections = Object.values(state.sections)
+            .filter(s => s.projectId === state.currentProjectId);
+        
+        const renderNode = (section, level = 0) => {
+            const children = sections.filter(s => s.parentId === section.id)
+                .sort((a, b) => a.orderIndex - b.orderIndex);
+            const isSelected = state.selectedSectionId === section.id;
+            const itemCount = Object.values(state.items).filter(i => i.sectionId === section.id).length;
+            
+            return `
+                <div>
+                    <div class="tree-node ${isSelected ? 'selected' : ''} px-2 py-1.5 flex items-center gap-2 cursor-pointer rounded"
+                         onclick="Actions.selectSection('${section.id}')"
+                         style="padding-left: ${8 + level * 16}px">
+                        <span class="flex-1 truncate">${escapeHtml(section.title)}</span>
+                        <span class="text-xs text-slate-500">${itemCount}</span>
+                    </div>
+                    ${children.map(c => renderNode(c, level + 1)).join('')}
+                </div>
+            `;
+        };
+        
+        const rootSections = sections.filter(s => !s.parentId).sort((a, b) => a.orderIndex - b.orderIndex);
+        
+        return `
+            <div class="flex flex-col h-full">
+                <div class="p-2 border-b border-slate-700">
+                    <button onclick="Actions.createSection('${state.currentProjectId}')" 
+                            class="w-full px-3 py-1.5 bg-blue-600 hover:bg-blue-700 rounded text-sm">
+                        + Add Section
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-2">
+                    ${rootSections.length === 0 ? 
+                        '<p class="text-center text-slate-500 text-sm py-4">No sections yet</p>' :
+                        rootSections.map(s => renderNode(s)).join('')
+                    }
+                </div>
+            </div>
+        `;
+    };
+
+    const renderGrid = (state) => {
+        if (!state.selectedSectionId) {
+            return `
+                <div class="flex items-center justify-center h-full text-slate-500">
+                    <p>Select a section to view items</p>
+                </div>
+            `;
+        }
+        
+        const section = state.sections[state.selectedSectionId];
+        const project = state.projects[state.currentProjectId];
+        const items = Object.values(state.items)
+            .filter(i => i.sectionId === state.selectedSectionId)
+            .sort((a, b) => a.orderIndex - b.orderIndex);
+        const results = state.calculationResults?.sectionResults?.[state.selectedSectionId];
+        const currency = CURRENCIES[project?.currency] || CURRENCIES.BDT;
+        
+        return `
+            <div class="flex flex-col h-full">
+                <div class="bg-slate-800 border-b border-slate-700 p-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <input type="text" value="${escapeHtml(section.title)}" 
+                                   onchange="Actions.updateSection('${section.id}', {title: this.value})"
+                                   class="bg-transparent text-lg font-semibold focus:outline-none focus:bg-slate-700 px-2 py-1 rounded"/>
+                            <span class="text-slate-500 text-sm">${items.length} items</span>
+                        </div>
+                        <button onclick="confirmDeleteSection('${section.id}')" 
+                                class="p-1.5 hover:bg-red-600 rounded text-sm">🗑️ Delete Section</button>
+                    </div>
+                </div>
+                
+                <div class="bg-slate-800/50 border-b border-slate-700 p-2 flex items-center gap-2">
+                    <button onclick="Actions.createItem('${section.id}')" 
+                            class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 rounded text-sm">
+                        + Add Item
+                    </button>
+                    <button onclick="showBulkPasteModal('${section.id}')" 
+                            class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-sm">
+                        📋 Bulk Paste
+                    </button>
+                    <div class="flex-1"></div>
+                    ${results ? `<span class="font-semibold text-green-400">${Money.format(results.sectionTotal)}</span>` : ''}
+                </div>
+                
+                <div class="flex-1 overflow-auto">
+                    <table class="w-full text-sm">
+                        <thead class="sticky-header bg-slate-800 text-slate-400">
+                            <tr>
+                                <th class="px-2 py-2 text-left w-10">#</th>
+                                <th class="px-2 py-2 text-left" style="min-width: 250px;">Description</th>
+                                <th class="px-2 py-2 text-left w-24">Category</th>
+                                <th class="px-2 py-2 text-right w-28">Qty</th>
+                                <th class="px-2 py-2 text-center w-20">Unit</th>
+                                <th class="px-2 py-2 text-right w-32">Rate (${currency.symbol})</th>
+                                <th class="px-2 py-2 text-right w-32">Amount</th>
+                                <th class="px-2 py-2 w-28">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="itemsTableBody">
+                            ${items.map((item, idx) => {
+                                const itemResult = results?.itemResults?.find(r => r.itemId === item.id);
+                                const isExcluded = item.flags?.excluded;
+                                
+                                return `
+                                    <tr class="${isExcluded ? 'opacity-50' : ''} hover:bg-slate-800/50 border-b border-slate-800" data-item-id="${item.id}">
+                                        <td class="px-2 py-2 text-slate-500">${idx + 1}</td>
+                                        <td class="px-2 py-2">
+                                            <div class="flex items-center gap-2">
+                                                <input type="text" 
+                                                       class="desc-input cell-input flex-1"
+                                                       data-item-id="${item.id}"
+                                                       value="${escapeHtml(item.description)}" 
+                                                       placeholder="Click to search library..."/>
+                                                ${item.sourceType === 'library' ? '<span class="badge-library text-xs px-1.5 py-0.5 rounded">LIB</span>' : ''}
+                                            </div>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <select onchange="Actions.updateItem('${item.id}', {category: this.value})"
+                                                    class="bg-slate-700 rounded px-2 py-1 w-full text-sm">
+                                                ${Object.values(CATEGORIES).map(c => `
+                                                    <option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.name}</option>
+                                                `).join('')}
+                                            </select>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <input type="text" 
+                                                   class="qty-input"
+                                                   data-item-id="${item.id}"
+                                                   value="${item.qty}"/>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <select onchange="Actions.updateItem('${item.id}', {unit: this.value})"
+                                                    class="bg-slate-700 rounded px-2 py-1 w-full text-center text-sm">
+                                                ${Object.values(UNITS).map(u => `
+                                                    <option value="${u.id}" ${item.unit === u.id ? 'selected' : ''}>${u.symbol}</option>
+                                                `).join('')}
+                                            </select>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <input type="number" 
+                                                   class="qty-input"
+                                                   data-item-id="${item.id}"
+                                                   data-field="rate"
+                                                   value="${Money.toMajor(item.rate)}" 
+                                                   step="0.01"/>
+                                        </td>
+                                        <td class="px-2 py-2 text-right font-medium text-green-400">
+                                            ${itemResult ? Money.format(itemResult.total) : '-'}
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <div class="flex items-center gap-1">
+                                                <button onclick="showEditItemModal('${item.id}')" class="p-1 hover:bg-slate-700 rounded" title="Edit Details">✏️</button>
+                                                <button onclick="Actions.duplicateItem('${item.id}')" class="p-1 hover:bg-slate-700 rounded" title="Duplicate">📋</button>
+                                                <button onclick="Actions.deleteItem('${item.id}')" class="p-1 hover:bg-red-600 rounded" title="Delete">🗑️</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                            ${items.length === 0 ? `
+                                <tr>
+                                    <td colspan="8" class="px-4 py-8 text-center text-slate-500">
+                                        No items yet. Click "+ Add Item" to start.
+                                    </td>
+                                </tr>
+                            ` : ''}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    };
+
+    const renderInspector = (state) => {
+        const project = state.projects[state.currentProjectId];
+        if (!project) return '';
+        
+        const results = state.calculationResults;
+        const currency = CURRENCIES[project.currency] || CURRENCIES.BDT;
+        
+        return `
+            <div class="flex flex-col h-full overflow-y-auto">
+                <div class="p-3 border-b border-slate-700">
+                    <h3 class="font-semibold mb-2 text-slate-400 text-xs uppercase">Project Summary</h3>
+                    <div class="space-y-1 text-sm">
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Direct Costs:</span>
+                            <span>${results ? Money.format(results.directCostTotal) : '-'}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Overhead (${project.assumptions?.overheadPercent || 0}%):</span>
+                            <span>${results ? Money.format(results.overheadAmount) : '-'}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Contingency (${project.assumptions?.contingencyPercent || 0}%):</span>
+                            <span>${results ? Money.format(results.contingencyAmount) : '-'}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Tax (${project.assumptions?.taxPercent || 0}%):</span>
+                            <span>${results ? Money.format(results.taxAmount) : '-'}</span>
+                        </div>
+                        <div class="flex justify-between font-semibold text-lg pt-2 border-t border-slate-700 mt-2">
+                            <span>Grand Total:</span>
+                            <span class="text-green-400">${results ? Money.format(results.grandTotal) : '-'}</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="p-3 border-b border-slate-700">
+                    <h3 class="font-semibold mb-2 text-slate-400 text-xs uppercase">Assumptions</h3>
+                    <div class="space-y-2 text-sm">
+                        <div>
+                            <label class="text-slate-400 text-xs">Overhead %</label>
+                            <input type="number" step="0.1" min="0" 
+                                   value="${project.assumptions?.overheadPercent || 0}"
+                                   onchange="updateProjectAssumption('overheadPercent', this.value)"
+                                   class="w-full mt-1 px-2 py-1 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div>
+                            <label class="text-slate-400 text-xs">Contingency %</label>
+                            <input type="number" step="0.1" min="0" 
+                                   value="${project.assumptions?.contingencyPercent || 0}"
+                                   onchange="updateProjectAssumption('contingencyPercent', this.value)"
+                                   class="w-full mt-1 px-2 py-1 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div>
+                            <label class="text-slate-400 text-xs">Tax %</label>
+                            <input type="number" step="0.1" min="0" 
+                                   value="${project.assumptions?.taxPercent || 0}"
+                                   onchange="updateProjectAssumption('taxPercent', this.value)"
+                                   class="w-full mt-1 px-2 py-1 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="p-3">
+                    <h3 class="font-semibold mb-2 text-slate-400 text-xs uppercase">By Category</h3>
+                    <div class="space-y-1 text-sm">
+                        ${results ? Object.entries(results.categoryTotals).map(([cat, total]) => `
+                            <div class="flex justify-between">
+                                <span class="text-slate-400">${CATEGORIES[cat]?.name || cat}:</span>
+                                <span>${Money.format(total)}</span>
+                            </div>
+                        `).join('') : '<p class="text-slate-500">No data</p>'}
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+
+    const renderProjectEditor = (state) => `
+        <div class="flex h-[calc(100vh-56px)]">
+            <div class="w-64 bg-slate-800 border-r border-slate-700 flex-shrink-0">
+                ${renderWBSTree(state)}
+            </div>
+            <div class="flex-1 flex flex-col min-w-0">
+                ${renderGrid(state)}
+            </div>
+            <div class="w-72 bg-slate-800 border-l border-slate-700 flex-shrink-0">
+                ${renderInspector(state)}
+            </div>
+        </div>
+    `;
+
+    const render = () => {
+        const state = store.getState();
+        const app = document.getElementById('app');
+        
+        let content = renderHeader(state);
+        
+        if (state.currentView === 'projectEditor') {
+            content += renderProjectEditor(state);
+        } else {
+            content += renderProjectList(state);
+        }
+        
+        app.innerHTML = content + renderNotifications(state.notifications);
+        
+        // Attach event handlers after render
+        attachGridEventHandlers();
+    };
+
+    // Attach handlers for grid inputs
+    function attachGridEventHandlers() {
+        // Description inputs - show dropdown on focus
+        document.querySelectorAll('.desc-input').forEach(input => {
+            input.addEventListener('focus', function() {
+                showLibraryDropdown(this.getAttribute('data-item-id'), this);
+            });
+            
+            input.addEventListener('input', function() {
+                const itemId = this.getAttribute('data-item-id');
+                Actions.updateItem(itemId, { description: this.value, sourceType: 'manual', libraryId: null });
+                updateDropdownContent(this.value);
+            });
+        });
+        
+        // Quantity inputs
+        document.querySelectorAll('.qty-input').forEach(input => {
+            input.addEventListener('change', function() {
+                const itemId = this.getAttribute('data-item-id');
+                const field = this.getAttribute('data-field');
+                
+                if (field === 'rate') {
+                    Actions.updateItem(itemId, { rate: parseFloat(this.value) || 0 });
+                } else {
+                    Actions.updateItem(itemId, { qty: this.value });
+                }
+            });
+            
+            input.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    this.blur();
+                }
+            });
+        });
+    }
+
+    store.subscribe(render);
+
+    // ============================================================
+    // SECTION 11: EVENT HANDLERS & MODALS
+    // ============================================================
+    
+    window.updateProjectAssumption = (key, value) => {
+        const state = store.getState();
+        const project = state.projects[state.currentProjectId];
+        if (!project) return;
+        
+        Actions.updateProject(state.currentProjectId, {
+            assumptions: { ...project.assumptions, [key]: parseFloat(value) || 0 }
+        });
+    };
+
+    // Modals
+    window.showCreateProjectModal = () => {
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-md border border-slate-700">
+                <h2 class="text-xl font-semibold mb-4">Create New Project</h2>
+                <form onsubmit="handleCreateProject(event)">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Project Name *</label>
+                            <input type="text" name="name" required class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Client</label>
+                            <input type="text" name="client" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Currency</label>
+                            <select name="currency" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                ${Object.values(CURRENCIES).map(c => `
+                                    <option value="${c.code}" ${c.code === 'BDT' ? 'selected' : ''}>${c.code} - ${c.name} (${c.symbol})</option>
+                                `).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2 mt-6">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Cancel</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">Create</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.handleCreateProject = (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const id = Actions.createProject({
+            name: form.name.value,
+            client: form.client.value,
+            currency: form.currency.value
+        });
+        closeModal();
+        Actions.openProject(id);
+    };
+
+    window.closeModal = () => {
+        const modal = document.getElementById('modal');
+        if (modal) modal.remove();
+    };
+
+    window.confirmDeleteProject = (projectId) => {
+        if (confirm('Delete this project? This cannot be undone.')) {
+            Actions.deleteProject(projectId);
+            addNotification('Project deleted', 'success');
+        }
+    };
+
+    window.confirmDeleteSection = (sectionId) => {
+        if (confirm('Delete this section and all items?')) {
+            Actions.pushUndo('Delete section');
+            Actions.deleteSection(sectionId);
+            addNotification('Section deleted', 'success');
+        }
+    };
+
+    window.showBulkPasteModal = (sectionId) => {
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-2xl border border-slate-700">
+                <h2 class="text-xl font-semibold mb-4">Bulk Paste Items</h2>
+                <p class="text-slate-400 text-sm mb-4">Format: Description [TAB] Qty [TAB] Unit [TAB] Rate (one item per line)</p>
+                <textarea id="pasteData" rows="10" placeholder="Paste your data here..." 
+                          class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600 font-mono text-sm"></textarea>
+                <div class="flex justify-end gap-2 mt-4">
+                    <button onclick="closeModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Cancel</button>
+                    <button onclick="handleBulkPaste('${sectionId}')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">Import</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.handleBulkPaste = (sectionId) => {
+        const text = document.getElementById('pasteData').value;
+        if (!text.trim()) {
+            closeModal();
+            return;
+        }
+        
+        Actions.pushUndo('Bulk paste');
+        const lines = text.trim().split('\n');
+        let count = 0;
+        
+        for (const line of lines) {
+            const parts = line.split('\t');
+            if (parts[0]?.trim()) {
+                Actions.createItem(sectionId, {
+                    description: parts[0].trim(),
+                    qty: parseExpression(parts[1]) || 1,
+                    unit: parts[2]?.trim() || 'pcs',
+                    rate: parseExpression(parts[3]) || 0
+                });
+                count++;
+            }
+        }
+        
+        closeModal();
+        addNotification(`Imported ${count} items`, 'success');
+    };
+
+    window.showEditItemModal = (itemId) => {
+        const state = store.getState();
+        const item = state.items[itemId];
+        if (!item) return;
+        
+        const section = state.sections[item.sectionId];
+        const project = section ? state.projects[section.projectId] : null;
+        const currency = CURRENCIES[project?.currency] || CURRENCIES.BDT;
+        
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-lg border border-slate-700">
+                <h2 class="text-xl font-semibold mb-4">Edit Item Details</h2>
+                <form onsubmit="handleEditItem(event, '${itemId}')">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Description *</label>
+                            <input type="text" name="description" value="${escapeHtml(item.description)}" required 
+                                   class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Specification / Notes</label>
+                            <textarea name="spec" rows="2" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">${escapeHtml(item.spec || '')}</textarea>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Category</label>
+                                <select name="category" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(CATEGORIES).map(c => `
+                                        <option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.name}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Unit</label>
+                                <select name="unit" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(UNITS).map(u => `
+                                        <option value="${u.id}" ${item.unit === u.id ? 'selected' : ''}>${u.symbol} - ${u.name}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Quantity (supports expressions like 10*3)</label>
+                                <input type="text" name="qty" value="${item.qty}" 
+                                       class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Rate (${currency.symbol})</label>
+                                <input type="number" name="rate" value="${Money.toMajor(item.rate)}" step="0.01"
+                                       class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Waste % (added to quantity)</label>
+                            <input type="number" name="wastePercent" value="${item.wastePercent || 0}" step="0.1" min="0"
+                                   class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div class="flex items-center gap-6 pt-2">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" name="excluded" ${item.flags?.excluded ? 'checked' : ''} class="w-4 h-4"/>
+                                <span class="text-sm">Excluded from totals</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" name="optional" ${item.flags?.optional ? 'checked' : ''} class="w-4 h-4"/>
+                                <span class="text-sm">Optional item</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2 mt-6">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Cancel</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.handleEditItem = (e, itemId) => {
+        e.preventDefault();
+        const form = e.target;
+        
+        Actions.pushUndo('Edit item');
+        Actions.updateItem(itemId, {
+            description: form.description.value,
+            spec: form.spec.value,
+            category: form.category.value,
+            unit: form.unit.value,
+            qty: form.qty.value,
+            rate: parseFloat(form.rate.value) || 0,
+            wastePercent: parseFloat(form.wastePercent.value) || 0,
+            flags: {
+                excluded: form.excluded.checked,
+                optional: form.optional.checked,
+                alternate: false
+            }
+        });
+        
+        closeModal();
+        addNotification('Item updated', 'success');
+    };
+
+    window.showLibraryManager = () => {
+        const state = store.getState();
+        
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-4xl max-h-[80vh] border border-slate-700 flex flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-semibold">📚 Library Manager (${state.library.length} items)</h2>
+                    <button onclick="showAddLibraryItemModal()" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 rounded text-sm">
+                        + Add New Item
+                    </button>
+                </div>
+                <div class="mb-4">
+                    <input type="text" id="librarySearch" placeholder="Search library..." 
+                           oninput="filterLibraryManager(this.value)"
+                           class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                </div>
+                <div class="flex-1 overflow-y-auto">
+                    <table class="w-full text-sm">
+                        <thead class="sticky top-0 bg-slate-800">
+                            <tr class="text-slate-400 border-b border-slate-700">
+                                <th class="px-3 py-2 text-left">Name</th>
+                                <th class="px-3 py-2 text-left w-24">Category</th>
+                                <th class="px-3 py-2 text-center w-16">Unit</th>
+                                <th class="px-3 py-2 text-right w-28">Default Rate</th>
+                                <th class="px-3 py-2 w-24">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="libraryTableBody">
+                            ${renderLibraryTableRows(state.library)}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="flex justify-end mt-4 pt-4 border-t border-slate-700">
+                    <button onclick="closeModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Close</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.renderLibraryTableRows = (items) => {
+        return items.map(item => `
+            <tr class="border-b border-slate-700 hover:bg-slate-700/50">
+                <td class="px-3 py-2">
+                    <div class="font-medium">${escapeHtml(item.name)}</div>
+                    <div class="text-xs text-slate-400">${(item.tags || []).join(', ') || 'No tags'}</div>
+                </td>
+                <td class="px-3 py-2">${CATEGORIES[item.category]?.name || item.category}</td>
+                <td class="px-3 py-2 text-center">${UNITS[item.unit]?.symbol || item.unit}</td>
+                <td class="px-3 py-2 text-right">${(item.defaultRate || 0).toLocaleString()}</td>
+                <td class="px-3 py-2">
+                    <div class="flex items-center gap-1">
+                        <button onclick="showEditLibraryItemModal('${item.id}')" class="p-1.5 hover:bg-slate-600 rounded" title="Edit">✏️</button>
+                        <button onclick="confirmDeleteLibraryItem('${item.id}')" class="p-1.5 hover:bg-red-600 rounded" title="Delete">🗑️</button>
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+    };
+
+    window.filterLibraryManager = (query) => {
+        const state = store.getState();
+        const q = query.toLowerCase();
+        const filtered = q 
+            ? state.library.filter(item => 
+                item.name.toLowerCase().includes(q) || 
+                item.tags?.some(t => t.toLowerCase().includes(q)) ||
+                item.category?.toLowerCase().includes(q)
+            )
+            : state.library;
+        
+        document.getElementById('libraryTableBody').innerHTML = renderLibraryTableRows(filtered);
+    };
+
+    window.showAddLibraryItemModal = () => {
+        closeModal();
+        
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-md border border-slate-700">
+                <h2 class="text-xl font-semibold mb-4">Add Library Item</h2>
+                <form onsubmit="handleAddLibraryItem(event)">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Name *</label>
+                            <input type="text" name="name" required placeholder="e.g., Power Cable 4C x 25mm²" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Category</label>
+                                <select name="category" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(CATEGORIES).map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Unit</label>
+                                <select name="unit" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(UNITS).map(u => `<option value="${u.id}">${u.symbol} - ${u.name}</option>`).join('')}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Default Rate</label>
+                                <input type="number" name="defaultRate" value="0" step="0.01" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Waste %</label>
+                                <input type="number" name="wastePercent" value="0" step="0.1" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Tags (comma-separated)</label>
+                            <input type="text" name="tags" placeholder="cable, power, LV" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2 mt-6">
+                        <button type="button" onclick="showLibraryManager()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Cancel</button>
+                        <button type="submit" class="px-4 py-2 bg-green-600 hover:bg-green-700 rounded">Add Item</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.handleAddLibraryItem = (e) => {
+        e.preventDefault();
+        const form = e.target;
+        
+        Actions.addLibraryItem({
+            name: form.name.value,
+            category: form.category.value,
+            unit: form.unit.value,
+            defaultRate: parseFloat(form.defaultRate.value) || 0,
+            wastePercent: parseFloat(form.wastePercent.value) || 0,
+            tags: form.tags.value.split(',').map(t => t.trim()).filter(t => t)
+        });
+        
+        showLibraryManager();
+    };
+
+    window.showEditLibraryItemModal = (itemId) => {
+        const state = store.getState();
+        const item = state.library.find(i => i.id === itemId);
+        if (!item) return;
+        
+        closeModal();
+        
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+        modal.innerHTML = `
+            <div class="bg-slate-800 rounded-lg p-6 w-full max-w-md border border-slate-700">
+                <h2 class="text-xl font-semibold mb-4">Edit Library Item</h2>
+                <form onsubmit="handleEditLibraryItem(event, '${itemId}')">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Name *</label>
+                            <input type="text" name="name" value="${escapeHtml(item.name)}" required class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Category</label>
+                                <select name="category" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(CATEGORIES).map(c => `
+                                        <option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.name}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Unit</label>
+                                <select name="unit" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600">
+                                    ${Object.values(UNITS).map(u => `
+                                        <option value="${u.id}" ${item.unit === u.id ? 'selected' : ''}>${u.symbol} - ${u.name}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Default Rate</label>
+                                <input type="number" name="defaultRate" value="${item.defaultRate || 0}" step="0.01" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-slate-400 mb-1">Waste %</label>
+                                <input type="number" name="wastePercent" value="${item.wastePercent || 0}" step="0.1" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-1">Tags (comma-separated)</label>
+                            <input type="text" name="tags" value="${(item.tags || []).join(', ')}" class="w-full px-3 py-2 bg-slate-700 rounded border border-slate-600"/>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2 mt-6">
+                        <button type="button" onclick="showLibraryManager()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">Cancel</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    };
+
+    window.handleEditLibraryItem = (e, itemId) => {
+        e.preventDefault();
+        const form = e.target;
+        
+        Actions.updateLibraryItem(itemId, {
+            name: form.name.value,
+            category: form.category.value,
+            unit: form.unit.value,
+            defaultRate: parseFloat(form.defaultRate.value) || 0,
+            wastePercent: parseFloat(form.wastePercent.value) || 0,
+            tags: form.tags.value.split(',').map(t => t.trim()).filter(t => t)
+        });
+        
+        showLibraryManager();
+    };
+
+    window.confirmDeleteLibraryItem = (itemId) => {
+        if (confirm('Delete this library item?')) {
+            Actions.deleteLibraryItem(itemId);
+            showLibraryManager();
+        }
+    };
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            Actions.undo();
+        }
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+            e.preventDefault();
+            Actions.redo();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            saveToStorage();
+            addNotification('Saved', 'success');
+        }
+        if (e.key === 'Escape') {
+            closeModal();
+            hideDropdown();
+        }
+    });
+
+    // ============================================================
+    // SECTION 12: DEMO DATA & INITIALIZATION
+    // ============================================================
+    
+    const createDemoProject = () => {
+        const projectId = Actions.createProject({
+            name: '500kW Generator Installation',
+            client: 'Industrial Manufacturing Co.',
+            currency: 'BDT'
+        });
+        
+        const genSection = Actions.createSection(projectId, null, { title: 'Generator & Auxiliaries' });
+        const cableSection = Actions.createSection(projectId, null, { title: 'Power Cabling' });
+        const earthSection = Actions.createSection(projectId, null, { title: 'Earthing System' });
+        
+        Actions.createItem(genSection, { description: 'Diesel Generator 500kW', qty: 1, unit: 'set', rate: 2500000, category: 'equipment' });
+        Actions.createItem(genSection, { description: 'ATS 800A', qty: 1, unit: 'pcs', rate: 180000, category: 'material' });
+        
+        Actions.createItem(cableSection, { description: 'Power Cable 4C x 95mm²', qty: 150, unit: 'm', rate: 4500, category: 'material', wastePercent: 5 });
+        Actions.createItem(cableSection, { description: 'Cable Tray 600mm', qty: 100, unit: 'm', rate: 2200, category: 'material' });
+        
+        Actions.createItem(earthSection, { description: 'Earth Electrode Cu Clad', qty: 8, unit: 'pcs', rate: 8500, category: 'material' });
+        Actions.createItem(earthSection, { description: 'Earthing Cable 70mm²', qty: 100, unit: 'm', rate: 1200, category: 'material' });
+        
+        return projectId;
+    };
+
+    const init = () => {
+        render();
+        
+        const state = store.getState();
+        if (Object.keys(state.projects).length === 0) {
+            const demoId = createDemoProject();
+            Actions.openProject(demoId);
+        }
+    };
+
+    init();
+    </script>
+</body>
+</html>
